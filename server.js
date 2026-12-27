@@ -4,7 +4,18 @@ const DIR = process.env.DATA_DIR || path.join(__dirname, 'data'), UP = path.join
 fs.mkdirSync(UP, { recursive: true });
 const db = fs.existsSync(DB) ? JSON.parse(fs.readFileSync(DB)) : { users: {}, tokens: {}, msgs: {}, emoji: {} };
 let timer; const save = () => { clearTimeout(timer); timer = setTimeout(() => fs.writeFileSync(DB, JSON.stringify(db)), 300); };
-const CHANNELS = ['general', 'ideas', 'gaming', 'random'];
+db.servers ||= {};
+const BAD = (process.env.BAD_WORDS || 'kys,kill yourself').split(',');
+async function flagged(text, image) {
+  if (text && BAD.some(w => new RegExp('\\b' + w.trim() + '\\b', 'i').test(text))) return true;
+  if (!process.env.OPENAI_API_KEY || (!text && !image)) return false;
+  try {
+    const r = await fetch('https://api.openai.com/v1/moderations', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.OPENAI_API_KEY },
+      body: JSON.stringify({ model: 'omni-moderation-latest', input: image ? [{ type: 'image_url', image_url: { url: image } }] : text }) });
+    if (!r.ok) console.error('Moderation error', r.status);
+    return !!(await r.json()).results?.[0]?.flagged;
+  } catch (e) { console.error(e); return false; }
+}
 const app = express(), server = http.createServer(app), io = new Server(server);
 app.use(express.json()); for (const [route, f] of [['/', 'index.html'], ['/style.css', 'style.css'], ['/app.js', 'app.js']]) app.get(route, (req, res) => res.sendFile(path.join(__dirname, f)));
 app.use('/u', express.static(UP, { setHeaders(res, f) {
@@ -38,20 +49,47 @@ app.post('/upload', (req, res) => {
   if (+req.headers['content-length'] > 200e6) return res.sendStatus(413);
   const file = crypto.randomUUID() + path.extname(String(req.query.name || '')).toLowerCase().replace(/[^.a-z0-9]/g, '');
   const out = fs.createWriteStream(path.join(UP, file));
-  req.pipe(out); out.on('finish', () => res.json({ url: '/u/' + file }));
+  req.pipe(out); out.on('finish', async () => {
+    const full = path.join(UP, file), type = /\.(png|jpe?g|gif|webp)$/.exec(file)?.[1];
+    if (type && fs.statSync(full).size < 20e6 && await flagged('', `data:image/${type.replace('jpg', 'jpeg')};base64,${fs.readFileSync(full, 'base64')}`)) { fs.unlinkSync(full); return res.sendStatus(422); }
+    res.json({ url: '/u/' + file });
+  });
 });
-const canUse = (name, room) => typeof room === 'string' && (CHANNELS.includes(room.slice(1)) && room[0] === '#' || room.startsWith('dm:') && room.split(':').slice(1).includes(name));
+const has = (o, k) => Object.hasOwn(o, k);
+const canUse = (name, room) => {
+  if (typeof room !== 'string') return false;
+  const [kind, a, b] = room.split(':');
+  if (kind === 's') return has(db.servers, a) && db.servers[a].members.includes(name) && db.servers[a].channels.includes(b);
+  return kind === 'dm' && [a, b].includes(name) && !!db.users[name]?.friends?.includes(a === name ? b : a);
+};
 const emit = (room, ev, data) => { for (const s of io.sockets.sockets.values()) if (canUse(s.name, room)) s.emit(ev, data); };
 const url = v => /^\/u\/[\w.-]+$/.test(v) ? v : '';
 io.use((s, next) => { s.name = db.tokens[s.handshake.auth.token]; s.name ? next() : next(new Error('auth')); });
 io.on('connection', s => {
   const me = () => db.users[s.name];
-  const sync = () => io.emit('state', { people: people(), emoji: db.emoji });
+  const u0 = me(); u0.friends ||= []; u0.requests ||= []; u0.gallery ||= [];
+  const sync = () => { const all = people();
+    for (const c of io.sockets.sockets.values()) { const u = db.users[c.name];
+      const servers = Object.entries(db.servers).filter(([, v]) => v.members.includes(c.name)).map(([id, v]) => ({ id, ...v }));
+      const seen = new Set([c.name, ...(u.friends || []), ...(u.requests || []), ...servers.flatMap(v => v.members)]);
+      c.emit('state', { people: all.filter(p => seen.has(p.name)), servers, friends: u.friends || [], requests: u.requests || [], gallery: u.gallery || [], emoji: db.emoji }); } };
+  s.on('friend', n => { n = String(n).trim(); const u = me();
+    if (n === s.name || !has(db.users, n)) return s.emit('notice', 'No user with that name.');
+    const o = db.users[n]; o.friends ||= []; o.requests ||= [];
+    if (u.friends.includes(n)) return s.emit('notice', 'You are already friends.');
+    if (u.requests.includes(n)) { u.requests = u.requests.filter(x => x !== n); u.friends.push(n); o.friends.push(s.name); }
+    else { if (!o.requests.includes(s.name)) o.requests.push(s.name); s.emit('notice', 'Friend request sent.'); }
+    save(); sync(); });
+  s.on('newServer', n => { n = String(n).trim().slice(0, 30); if (!n) return; db.servers[crypto.randomBytes(6).toString('hex')] = { name: n, owner: s.name, code: crypto.randomBytes(4).toString('hex'), members: [s.name], channels: ['general'] }; save(); sync(); });
+  s.on('joinServer', code => { const v = Object.values(db.servers).find(v => v.code === String(code).trim()); if (!v) return s.emit('notice', 'Invalid invite code.'); if (!v.members.includes(s.name)) v.members.push(s.name); save(); sync(); });
+  s.on('newChannel', d => { const v = has(db.servers, d?.sid) && db.servers[d.sid], n = String(d?.name).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 20); if (v && v.owner === s.name && n && !v.channels.includes(n)) { v.channels.push(n); save(); sync(); } });
+  s.on('gallery', f => { if (url(f)) { me().gallery = [...me().gallery, f].slice(-30); save(); sync(); } });
   const leave = () => { if (s.call) { s.to('call' + s.call).emit('left', s.id); s.leave('call' + s.call); s.call = null; } };
-  s.emit('hello', { name: s.name, channels: CHANNELS, saved: me().saved }); sync();
+  s.emit('hello', { name: s.name, saved: me().saved }); sync();
   s.on('history', room => canUse(s.name, room) && s.emit('history', { room, list: (db.msgs[room] || []).slice(-200) }));
-  s.on('send', d => {
+  s.on('send', async d => {
     if (!d || !canUse(s.name, d.room)) return;
+    if (await flagged(String(d.text || '').slice(0, 4000))) return s.emit('notice', 'Message blocked by moderation.');
     const m = { id: crypto.randomUUID(), room: d.room, from: s.name, text: String(d.text || '').slice(0, 4000), file: url(d.file), fname: String(d.fname || '').slice(0, 100), reply: String(d.reply || '').slice(0, 100), at: Date.now(), reacts: {} };
     (db.msgs[d.room] ||= []).push(m); save(); emit(d.room, 'msg', m);
   });
