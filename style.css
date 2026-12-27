@@ -1,0 +1,20 @@
+:root{--bg:#FEF9E7;--card:#fff;--ink:#1F1F1F;--accent:#FBC02D;--line:#eee3bd}
+[data-theme=dark]{--bg:#000;--card:#161616;--ink:#eee;--line:#333}
+[data-theme=blue]{--bg:#eaf3fc;--accent:#90caf9;--line:#cfe0f2}
+[data-theme=mint]{--bg:#eaf8f0;--accent:#81d8a8;--line:#cbe9d8}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;height:100vh;height:100dvh;background:var(--bg);color:var(--ink);font:15px/1.45 Roboto,system-ui,sans-serif}
+button,.btn,input,select,textarea,dialog{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+button,.btn{cursor:pointer}.gold{background:var(--accent);border-color:var(--accent);color:#1F1F1F}
+#auth{display:grid;place-items:center;height:100%}.card{display:grid;gap:8px;width:min(320px,92vw)}
+#app{display:flex;height:100%}nav,aside{width:220px;padding:10px;overflow:auto;display:flex;flex-direction:column;gap:4px;flex-shrink:0}
+nav button{text-align:left;background:none;border:0}nav button.on{background:var(--accent);color:#1F1F1F}
+main{flex:1;display:flex;flex-direction:column;min-width:0}header,#composer{display:flex;gap:6px;padding:8px;flex-wrap:wrap}.grow,#text{flex:1}
+#list{flex:1;overflow:auto;padding:8px}.msg{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:8px;overflow-wrap:anywhere}
+.msg img,.msg video{display:block;max-width:min(360px,100%);border-radius:8px}.msg img.em{display:inline;height:22px;vertical-align:middle}.msg img.sticker{height:120px}
+.av{width:28px;height:28px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:6px}.msg img.av{display:inline}
+.banner{height:56px;background-size:cover;margin:-8px -12px 6px;border-radius:10px 10px 0 0}
+.tag{font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:4px}.acts button{font-size:12px;padding:1px 6px;margin:4px 4px 0 0}
+#videos{display:flex;flex-wrap:wrap;gap:6px}#videos video{width:240px;max-width:100%;background:#000;border-radius:8px}#call{padding:8px}
+aside{display:none}aside.open{display:flex}#pad{flex:1;resize:none}dialog[open]{display:grid;gap:8px}#menu{display:none}
+@media(max-width:700px){#menu{display:block}nav{display:none}nav.open{display:flex}aside.open{position:fixed;inset:0 0 0 auto;background:var(--bg)}}
