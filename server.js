@@ -24,7 +24,7 @@ app.use('/u', express.static(UP, { setHeaders(res, f) {
 } }));
 const hash = (p, s) => crypto.scryptSync(p, s, 32).toString('hex');
 const online = () => new Set([...io.sockets.sockets.values()].map(s => s.name));
-const people = () => { const on = online(); return Object.entries(db.users).map(([name, u]) => ({ name, ...u.profile, online: on.has(name) })); };
+const people = () => { const on = online(); return Object.entries(db.users).map(([name, u]) => ({ name, ...u.profile, tag: db.servers[u.profile.tagServer]?.members.includes(name) ? db.servers[u.profile.tagServer].tag : '', online: on.has(name) })); };
 app.post('/auth', (req, res) => {
   let { mode, username = '', email = '', password = '' } = req.body;
   username = String(username).trim(); email = String(email).trim().toLowerCase(); password = String(password);
@@ -59,6 +59,7 @@ const has = (o, k) => Object.hasOwn(o, k);
 const canUse = (name, room) => {
   if (typeof room !== 'string') return false;
   const [kind, a, b] = room.split(':');
+  if (kind === 'v') return has(db.servers, a) && db.servers[a].members.includes(name) && !!db.servers[a].voice?.includes(b);
   if (kind === 's') return has(db.servers, a) && db.servers[a].members.includes(name) && db.servers[a].channels.includes(b);
   return kind === 'dm' && [a, b].includes(name) && !!db.users[name]?.friends?.includes(a === name ? b : a);
 };
@@ -72,7 +73,7 @@ io.on('connection', s => {
     for (const c of io.sockets.sockets.values()) { const u = db.users[c.name];
       const servers = Object.entries(db.servers).filter(([, v]) => v.members.includes(c.name)).map(([id, v]) => ({ id, ...v }));
       const seen = new Set([c.name, ...(u.friends || []), ...(u.requests || []), ...servers.flatMap(v => v.members)]);
-      c.emit('state', { people: all.filter(p => seen.has(p.name)), servers, friends: u.friends || [], requests: u.requests || [], gallery: u.gallery || [], emoji: db.emoji }); } };
+      c.emit('state', { people: all.filter(p => seen.has(p.name)), servers, friends: u.friends || [], requests: u.requests || [], last: Object.fromEntries((u.friends || []).map(f => { const r = 'dm:' + [c.name, f].sort().join(':'); return [r, db.msgs[r]?.at(-1)]; })), gallery: u.gallery || [], emoji: db.emoji }); } };
   s.on('friend', n => { n = String(n).trim(); const u = me();
     if (n === s.name || !has(db.users, n)) return s.emit('notice', 'No user with that name.');
     const o = db.users[n]; o.friends ||= []; o.requests ||= [];
@@ -80,9 +81,14 @@ io.on('connection', s => {
     if (u.requests.includes(n)) { u.requests = u.requests.filter(x => x !== n); u.friends.push(n); o.friends.push(s.name); }
     else { if (!o.requests.includes(s.name)) o.requests.push(s.name); s.emit('notice', 'Friend request sent.'); }
     save(); sync(); });
-  s.on('newServer', n => { n = String(n).trim().slice(0, 30); if (!n) return; db.servers[crypto.randomBytes(6).toString('hex')] = { name: n, owner: s.name, code: crypto.randomBytes(4).toString('hex'), members: [s.name], channels: ['general'] }; save(); sync(); });
+  s.on('newServer', n => { n = String(n).trim().slice(0, 30); if (!n) return; db.servers[crypto.randomBytes(6).toString('hex')] = { name: n, owner: s.name, code: crypto.randomBytes(4).toString('hex'), members: [s.name], channels: ['general'], voice: ['talking'] }; save(); sync(); });
   s.on('joinServer', code => { const v = Object.values(db.servers).find(v => v.code === String(code).trim()); if (!v) return s.emit('notice', 'Invalid invite code.'); if (!v.members.includes(s.name)) v.members.push(s.name); save(); sync(); });
-  s.on('newChannel', d => { const v = has(db.servers, d?.sid) && db.servers[d.sid], n = String(d?.name).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 20); if (v && v.owner === s.name && n && !v.channels.includes(n)) { v.channels.push(n); save(); sync(); } });
+  s.on('newChannel', d => { const v = has(db.servers, d?.sid) && db.servers[d.sid], n = String(d?.name).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 20); if (!v || v.owner !== s.name || !n) return; const list = d.voice ? (v.voice ||= []) : v.channels; if (!list.includes(n)) list.push(n); save(); sync(); });
+  const owned = d => d && has(db.servers, d.sid) && db.servers[d.sid].owner === s.name && db.servers[d.sid];
+  s.on('editServer', async d => { const v = owned(d); if (!v) return; const name = String(d.name).trim().slice(0, 30), tag = String(d.tag).trim().slice(0, 4);
+    if (await flagged(name + ' ' + tag)) return s.emit('notice', 'Blocked by moderation.'); if (name) v.name = name; v.tag = tag; if (url(d.icon)) v.icon = d.icon; save(); sync(); });
+  s.on('delChannel', d => { const v = owned(d); if (!v) return; const k = d.voice ? 'voice' : 'channels'; v[k] = (v[k] || []).filter(x => x !== d.name); save(); sync(); });
+  s.on('leaveServer', sid => { if (!has(db.servers, sid)) return; const v = db.servers[sid]; if (v.owner === s.name) delete db.servers[sid]; else v.members = v.members.filter(n => n !== s.name); save(); sync(); });
   s.on('gallery', f => { if (url(f)) { me().gallery = [...me().gallery, f].slice(-30); save(); sync(); } });
   const leave = () => { if (s.call) { s.to('call' + s.call).emit('left', s.id); s.leave('call' + s.call); s.call = null; } };
   s.emit('hello', { name: s.name, saved: me().saved }); sync();
@@ -104,7 +110,7 @@ io.on('connection', s => {
   s.on('typing', room => canUse(s.name, room) && emit(room, 'typing', { room, name: s.name }));
   s.on('profile', p => {
     if (!p) return; const o = me().profile;
-    for (const k of ['status', 'activity', 'badge']) if (k in p) o[k] = String(p[k]).slice(0, 40);
+    for (const k of ['status', 'activity', 'badge', 'pronouns', 'about', 'tagServer']) if (k in p) o[k] = String(p[k]).slice(0, 120);
     for (const k of ['avatar', 'banner']) if (url(p[k])) o[k] = p[k];
     if (/^#[0-9a-f]{6}$/i.test(p.color)) o.color = p.color;
     save(); sync();

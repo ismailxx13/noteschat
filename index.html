@@ -3,18 +3,11 @@
 <div id="auth"><div class="card"><h1>Ember</h1>
 <input id="user" placeholder="Username"><input id="email" placeholder="Email"><input id="pass" type="password" placeholder="Password">
 <button class="gold" data-auth="login">Log in</button><button data-auth="signup">Sign up</button><button data-auth="guest">Try as guest</button><p id="err"></p></div></div>
-<div id="app" hidden>
-<div id="drawer"><div id="rail"></div><nav><div id="side"></div><button id="savedBtn">Saved Notes</button><button id="meBtn">My profile</button></nav></div>
-<main><header><button id="menu">☰</button><b id="title"></b><span class="grow"></span><button id="pins">Pins</button><button id="voice">Voice</button><button id="video">Video</button><button id="notesBtn">Scratchpad</button><button id="theme">Theme</button></header>
+<div id="app" hidden><div id="home"><div id="rail"></div><div id="side"></div><div id="mebar"></div></div>
+<main><header><button id="back">←</button><b id="title" class="grow"></b><button id="voice">📞</button><button id="video">🎥</button><button id="pins">📌</button></header>
 <div id="call" hidden><div id="videos"></div><button id="mute">Mute</button><button id="cam">Camera</button><button id="share">Share screen</button><label><input type="checkbox" id="hd" checked> 1080p 60fps</label><button id="hang">Leave call</button></div>
-<div id="list"></div><small id="typing"></small><div id="replying"></div>
-<div id="picker" hidden></div><form id="composer"><button type="button" id="emojiBtn">😀</button><label class="btn">Attach<input id="file" type="file" hidden></label><input id="text" placeholder="Write a note… " autocomplete="off"><button class="gold">Send</button></form></main>
-<div id="members"></div><aside id="notes"><h3>Scratchpad</h3><textarea id="pad" placeholder="Jot something down"></textarea></aside></div>
-<dialog id="profile"><h3>Your profile</h3>
-<label>Status <select id="status"><option>online</option><option>idle</option><option>dnd</option></select></label>
-<input id="activity" placeholder="Custom activity"><input id="badge" placeholder="Badge or tag">
-<label>Profile color <input type="color" id="color" value="#fbc02d"></label>
-<label>Avatar <input type="file" id="avatar" accept="image/*"></label><label>Banner <input type="file" id="banner" accept="image/*"></label>
-<label>New emoji/sticker <input id="ename" placeholder="name"><input type="file" id="efile" accept="image/*"></label>
-<button id="done" class="gold">Save</button></dialog>
+<div id="list"></div><small id="typing"></small><div id="replying"></div><div id="picker" hidden></div>
+<form id="composer"><label class="btn">+<input id="file" type="file" hidden></label><input id="text" autocomplete="off"><button type="button" id="emojiBtn">😀</button><button class="gold">➤</button></form></main>
+<aside id="notes"><button id="notesClose">✕ Close</button><textarea id="pad" placeholder="Jot something down"></textarea></aside></div>
+<dialog id="sheet"></dialog>
 <script src="/socket.io/socket.io.js"></script><script src="app.js"></script>
